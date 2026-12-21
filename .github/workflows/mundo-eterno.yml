@@ -1,0 +1,35 @@
+name: Mundo Eterno — Inicialização
+on:
+  workflow_dispatch:
+    inputs:
+      codespace:
+        description: Nome do Codespace existente
+        required: true
+        type: string
+permissions: {}
+concurrency:
+  group: mundo-eterno-control
+  cancel-in-progress: false
+jobs:
+  start:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ secrets.MUNDO_CODESPACE_TOKEN }}
+      CS: ${{ inputs.codespace }}
+    steps:
+      - name: Verificar repositório e iniciar serviços
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$CS" =~ ^[a-z0-9-]+$ ]]
+          actual="$(gh api "/user/codespaces/$CS" --jq '.repository.full_name')"
+          [[ "${actual,,}" == "toddynho2023gg-lgtm/servidormundoeterno" ]]
+          for i in {1..40}; do
+            state="$(gh api "/user/codespaces/$CS" --jq '.state')"
+            [[ "$state" == Available ]] && break
+            sleep 4
+          done
+          [[ "$state" == Available ]]
+          gh codespace ssh -c "$CS" -- -o BatchMode=yes 'bash ~/.mundo-eterno/bootstrap.sh'
+          gh codespace ports visibility 8765:public -c "$CS"
