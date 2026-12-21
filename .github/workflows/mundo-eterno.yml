@@ -1,4 +1,5 @@
 name: Mundo Eterno — Inicialização
+
 on:
   workflow_dispatch:
     inputs:
@@ -6,30 +7,68 @@ on:
         description: Nome do Codespace existente
         required: true
         type: string
+
 permissions: {}
+
 concurrency:
   group: mundo-eterno-control
   cancel-in-progress: false
+
 jobs:
   start:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     env:
       GH_TOKEN: ${{ secrets.MUNDO_CODESPACE_TOKEN }}
       CS: ${{ inputs.codespace }}
+
     steps:
-      - name: Verificar repositório e iniciar serviços
+      - name: Iniciar servidor e encaminhar porta
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$CS" =~ ^[a-z0-9-]+$ ]]
+
+          [[ "$CS" == "humble-carnival-wrq6wvgqj67rhvgr4" ]]
+
           actual="$(gh api "/user/codespaces/$CS" --jq '.repository.full_name')"
           [[ "${actual,,}" == "toddynho2023gg-lgtm/servidormundoeterno" ]]
+
           for i in {1..40}; do
             state="$(gh api "/user/codespaces/$CS" --jq '.state')"
             [[ "$state" == Available ]] && break
             sleep 4
           done
+
           [[ "$state" == Available ]]
+
           gh codespace ssh -c "$CS" -- -o BatchMode=yes 'bash ~/.mundo-eterno/bootstrap.sh'
-          gh codespace ports visibility 8765:public -c "$CS"
+
+          gh codespace ports forward 8765:18765 -c "$CS" > "$RUNNER_TEMP/forward.log" 2>&1 &
+          FORWARD_PID=$!
+          trap 'kill "$FORWARD_PID" 2>/dev/null || true' EXIT
+
+          success=false
+
+          for i in {1..12}; do
+            if gh codespace ports visibility 8765:public -c "$CS"; then
+              success=true
+              break
+            fi
+            sleep 5
+          done
+
+          [[ "$success" == true ]]
+
+          kill "$FORWARD_PID" 2>/dev/null || true
+          wait "$FORWARD_PID" 2>/dev/null || true
+
+          for i in {1..12}; do
+            if curl -s --max-time 10 "https://$CS-8765.app.github.dev/status" | jq -e '.error == "Unauthorized"' >/dev/null 2>&1; then
+              echo "Ponte disponivel e protegida."
+              exit 0
+            fi
+            sleep 5
+          done
+
+          echo "Nao foi possivel confirmar a ponte externa."
+          exit 1
